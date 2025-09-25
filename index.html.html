@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Merit & Demerit Pointing System</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body { font-family: Arial, sans-serif; margin: 5px; background: #f9f9f9; }
+h1,h2,h3 { text-align: center; font-size: 1.2em; margin:5px; }
+table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size:0.9em; }
+th, td { border: 1px solid #ddd; padding: 4px; text-align: center; }
+th { background:#007bff;color:white;font-size:0.9em; }
+.btn { padding:6px 10px;margin:2px; cursor:pointer;border:none;border-radius:4px;font-size:0.9em; }
+.btn-add { background:green;color:white; }
+.btn-del { background:red;color:white; }
+.btn-logout { background:black;color:white; float:right; }
+input, select { padding:6px; margin:2px; font-size:0.9em; }
+#loginDiv,#mainDiv { max-width:100%; margin:auto; }
+.star { font-size:20px; margin:2px; cursor:pointer; user-select:none; }
+.table-wrapper { overflow-x:auto; }
+@media(max-width:768px){
+  input, select, button { width:100%; margin:4px 0; font-size:1em; }
+  h1,h2,h3{ font-size:1em; }
+  .btn-logout { float:none;width:100%;margin-top:5px; }
+  table, thead, tbody, th, td, tr { display:block; }
+  thead tr { position:absolute; top:-9999px; left:-9999px; }
+  tr { margin:0 0 10px 0; border-bottom:2px solid #ddd; }
+  td { border:none; border-bottom:1px solid #eee; position:relative; padding-left:50%; text-align:left; }
+  td:before { position:absolute; top:6px; left:6px; width:45%; padding-right:10px; white-space:nowrap; font-weight:bold; content:attr(data-label); }
+}
+</style>
+</head>
+<body>
+
+<h1>Ramakrishna Mission Boys' Home <br> 
+    Merit & Demerit System</h1>
+
+<div id="loginDiv">
+  <h2>Login</h2>
+  <input id="loginUser" placeholder="Username"><br>
+  <input id="loginPass" type="password" placeholder="Password"><br>
+  <button class="btn btn-add" onclick="login()">Login</button>
+</div>
+
+<div id="mainDiv" style="display:none;">
+  <button class="btn btn-logout" onclick="logout()">Logout</button>
+  <h2 id="welcome"></h2>
+
+  <!-- Admin Panel -->
+  <div id="adminPanel" style="display:none; border:1px solid #666; padding:8px; margin-top:10px;">
+    <h3>Admin Panel</h3>
+
+    <h4>Master Boys List</h4>
+    <input id="newBoy" placeholder="Boy Name">
+    <button class="btn btn-add" onclick="addBoy()">Add Boy</button>
+    <ul id="boysList"></ul>
+
+    <h4>Master Behaviors List</h4>
+    <input id="newBehavior" placeholder="Behavior Description">
+    <select id="newType">
+      <option value="positive">Positive</option>
+      <option value="negative">Negative</option>
+    </select>
+    <input id="newPoints" type="number" placeholder="Points">
+    <input id="newCons" placeholder="Consequence">
+    <button class="btn btn-add" onclick="addBehavior()">Add Behavior</button>
+    <ul id="behaviorsList"></ul>
+
+    <h4>Manage Users</h4>
+    <input id="newUser" placeholder="Username">
+    <input id="newUserPass" type="password" placeholder="Password">
+    <select id="newUserRole">
+      <option value="staff">Staff</option>
+      <option value="admin">Admin</option>
+    </select>
+    <button class="btn btn-add" onclick="addUser()">Add User</button>
+    <ul id="usersList"></ul>
+
+    <button class="btn btn-add" onclick="exportExcel()">Download Report</button>
+    <button class="btn btn-del" onclick="archiveMonth()">Archive & Reset Month</button>
+  </div>
+
+  <!-- Staff Entry Form -->
+  <h3>Add Behavior Entry</h3>
+  <select id="boySelect"></select>
+  <select id="posNegSelect" onchange="updateBehaviorList()">
+    <option value="positive">Positive</option>
+    <option value="negative">Negative</option>
+  </select>
+  <select id="behaviorSelect" onchange="updatePointsConsequences()"></select>
+  <input id="pointsInput" placeholder="Points" disabled>
+  <input id="consInput" placeholder="Consequence" disabled>
+  <input id="daysInput" type="number" placeholder="Consequence Days">
+  <select id="statusInput">
+    <option value="Pending">Pending</option>
+    <option value="Completed">Completed</option>
+  </select>
+  <button class="btn btn-add" onclick="addEntry()">Add Entry</button>
+
+  <!-- Change Password -->
+  <h4>Change Password</h4>
+  <input id="oldPass" type="password" placeholder="Current Password">
+  <input id="newPass" type="password" placeholder="New Password">
+  <button class="btn btn-add" onclick="changePassword()">Change</button>
+
+  <!-- Entries Table -->
+  <h3>Behavior Records</h3>
+  <div class="table-wrapper">
+  <table id="entriesTable">
+    <thead><tr>
+      <th>Sl.No</th><th>Boy</th><th>Behavior</th><th>Type</th><th>Merit</th>
+      <th>Demerit</th><th>Consequence</th><th>Status</th><th>Staff</th>
+      <th>Remaining</th><th>Actions</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+
+  <!-- Summary Dashboard -->
+  <h3>Summary</h3>
+  <div class="table-wrapper">
+    <table id="summaryTable">
+      <thead><tr><th>Boy</th><th>Remaining Points</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+// Users setup
+let users = JSON.parse(localStorage.getItem("users")||"[]");
+if(!users.some(u=>u.role==="admin")){ users.push({username:"admin",password:"admin123",role:"admin"}); localStorage.setItem("users",JSON.stringify(users)); }
+
+let currentUser=null;
+let entries=JSON.parse(localStorage.getItem("entries")||"[]");
+let boys=JSON.parse(localStorage.getItem("boys")||"[]");
+let behaviors=JSON.parse(localStorage.getItem("behaviors")||"[]");
+let archive=JSON.parse(localStorage.getItem("archive")||"[]");
+
+// Login
+function login(){
+  let u=document.getElementById("loginUser").value.trim();
+  let p=document.getElementById("loginPass").value;
+  let user=users.find(x=>x.username===u && x.password===p);
+  if(!user) return alert("Invalid login");
+  currentUser=user;
+  document.getElementById("loginDiv").style.display="none";
+  document.getElementById("mainDiv").style.display="block";
+  document.getElementById("welcome").innerText="Welcome "+u+" ("+user.role+")";
+  document.getElementById("adminPanel").style.display=user.role==="admin"?"block":"none";
+  renderBoys(); renderEntries(); renderBoysList(); renderBehaviorsList(); updateBehaviorList();
+  if(user.role==="admin") renderUsersList();
+}
+
+// Logout
+function logout(){currentUser=null; document.getElementById("loginDiv").style.display="block"; document.getElementById("mainDiv").style.display="none";}
+
+// Add Boy
+function addBoy(){ if(currentUser.role!=="admin") return alert("Only admin can add boys"); let name=document.getElementById("newBoy").value.trim(); if(!name)return alert("Enter boy name"); if(boys.some(b=>b.name===name))return alert("Boy exists"); boys.push({name}); localStorage.setItem("boys",JSON.stringify(boys)); document.getElementById("newBoy").value=""; renderBoys(); renderBoysList(); renderEntries(); }
+
+// Add Behavior
+function addBehavior(){ if(currentUser.role!=="admin") return alert("Only admin can add behavior"); let desc=document.getElementById("newBehavior").value.trim(); let type=document.getElementById("newType").value; let points=parseInt(document.getElementById("newPoints").value)||0; let cons=document.getElementById("newCons").value.trim(); if(!desc)return alert("Enter behavior description"); behaviors.push({desc,type,points,cons}); localStorage.setItem("behaviors",JSON.stringify(behaviors)); document.getElementById("newBehavior").value=""; document.getElementById("newPoints").value=""; document.getElementById("newCons").value=""; renderBehaviorsList(); updateBehaviorList(); }
+
+// Add User
+function renderUsersList() {
+  let ul = document.getElementById("usersList");
+  if(!ul) return;
+  ul.innerHTML = "";
+  users.forEach((u,i) => {
+    ul.innerHTML += `<li>${u.username} (${u.role}) 
+      <button class="btn btn-del" onclick="deleteUser(${i})">Delete</button></li>`;
+  });
+}
+
+function addUser() {
+  if(currentUser.role !== "admin") return alert("Only admin can add users");
+  let username = document.getElementById("newUser").value.trim();
+  let password = document.getElementById("newUserPass").value;
+  let role = document.getElementById("newUserRole").value;
+  if(!username || !password) return alert("Enter username and password");
+  if(users.some(u=>u.username===username)) return alert("Username exists");
+  users.push({username,password,role});
+  localStorage.setItem("users", JSON.stringify(users));
+  document.getElementById("newUser").value = "";
+  document.getElementById("newUserPass").value = "";
+  renderUsersList();
+}
+
+function deleteUser(index) {
+  if(currentUser.role !== "admin") return alert("Only admin can delete users");
+  if(users[index].username === currentUser.username) return alert("Cannot delete yourself");
+  users.splice(index,1);
+  localStorage.setItem("users", JSON.stringify(users));
+  renderUsersList();
+}
+
+// Change Password
+function changePassword() {
+  let oldP = document.getElementById("oldPass").value;
+  let newP = document.getElementById("newPass").value;
+  if(oldP !== currentUser.password) return alert("Current password incorrect");
+  if(!newP) return alert("Enter new password");
+  currentUser.password = newP;
+  let idx = users.findIndex(u=>u.username===currentUser.username);
+  users[idx].password = newP;
+  localStorage.setItem("users", JSON.stringify(users));
+  alert("Password changed successfully!");
+  document.getElementById("oldPass").value = "";
+  document.getElementById("newPass").value = "";
+}
+
+// Calculate remaining points
+function calculateRemainingPoints(){
+  let pointsMap = {};
+  boys.forEach(b => pointsMap[b.name]=350);
+  entries.forEach(e => {
+    if(e.type==="positive") pointsMap[e.boy]+=e.merit;
+    else if(e.type==="negative") pointsMap[e.boy]-=e.demerit;
+    pointsMap[e.boy]=Math.max(0,pointsMap[e.boy]);
+  });
+  return pointsMap;
+}
+
+// Render entries with smiley emojis
+function renderEntries(){
+  let tbody=document.querySelector("#entriesTable tbody");
+  tbody.innerHTML="";
+  let pointsMap=calculateRemainingPoints();
+  entries.forEach((e,i)=>{
+    let daysDisplay="";
+    if(e.type==="negative" && e.daysStatus){
+      e.daysStatus.forEach((s,j)=>{
+        let emoji = s==="completed" ? "😊" : "😢";
+        daysDisplay+=`<span class="star" title="Day ${j+1}" onclick="toggleDayStatus(${i},${j})">${emoji}</span> `;
+      });
+    }
+    let rowClass = e.status === "Completed" ? 'style="background-color:#d4edda;"' : '';
+    tbody.innerHTML+=`<tr ${rowClass}>
+      <td data-label="Sl.No">${i+1}</td>
+      <td data-label="Boy">${e.boy}</td>
+      <td data-label="Behavior">${e.behavior}</td>
+      <td data-label="Type">${e.type}</td>
+      <td data-label="Merit">${e.merit}</td>
+      <td data-label="Demerit">${e.demerit}</td>
+      <td data-label="Consequence">${daysDisplay||e.consequence}</td>
+      <td data-label="Status">${e.status}</td>
+      <td data-label="Staff">${e.staff}</td>
+      <td data-label="Remaining">${pointsMap[e.boy]}</td>
+      <td data-label="Actions"><button class="btn btn-del" onclick="deleteEntry(${i})">Delete</button></td>
+    </tr>`;
+  });
+  renderSummary(pointsMap);
+}
+
+// Toggle day status
+function toggleDayStatus(entryIndex, dayIndex){
+  if(!currentUser) return;
+  let e=entries[entryIndex];
+  if(e.type!=="negative") return;
+  if(!e.daysStatus || e.daysStatus.length===0) e.daysStatus=Array(e.days).fill("active");
+  e.daysStatus[dayIndex] = e.daysStatus[dayIndex] === "active" ? "completed" : "active";
+  if(e.daysStatus.every(d => d==="completed")) e.status="Completed";
+  else e.status="Pending";
+  localStorage.setItem("entries",JSON.stringify(entries));
+  renderEntries();
+}
+
+// Delete entry
+function deleteEntry(i){ if(!currentUser) return; if(currentUser.role!=="admin" && entries[i].staff!==currentUser.username) return alert("No permission"); entries.splice(i,1); localStorage.setItem("entries",JSON.stringify(entries)); renderEntries(); }
+
+// Export Excel
+function exportExcel(){ if(currentUser.role!=="admin") return alert("Only admin"); let pointsMap=calculateRemainingPoints(); let wb=XLSX.utils.book_new(); let ws=XLSX.utils.json_to_sheet(entries.map(e=>({Boy:e.boy,Behavior:e.behavior,Type:e.type,Merit:e.merit,Demerit:e.demerit,Consequence:e.consequence,Days:e.days,Status:e.status,Staff:e.staff,Remaining:pointsMap[e.boy]}))); XLSX.utils.book_append_sheet(wb,ws,"Report"); XLSX.writeFile(wb,"behavior_report.xlsx"); }
+
+// Archive month
+function archiveMonth(){ if(currentUser.role!=="admin") return alert("Only admin"); archive.push({date:new Date().toLocaleString(),entries}); localStorage.setItem("archive",JSON.stringify(archive)); entries=[]; localStorage.setItem("entries",JSON.stringify(entries)); renderEntries(); }
+
+// Render Boys dropdown
+function renderBoys(){ let select=document.getElementById("boySelect"); if(!select) return; select.innerHTML=""; boys.forEach((b)=>select.innerHTML+=`<option value="${b.name}">${b.name}</option>`); }
+
+// Render Boys list for admin
+function renderBoysList(){ let ul=document.getElementById("boysList"); if(!ul) return; ul.innerHTML=""; boys.forEach((b,i)=>ul.innerHTML+=`<li>${b.name} <button class="btn btn-del" onclick="deleteBoy(${i})">Delete</button></li>`); }
+
+// Delete boy
+function deleteBoy(i){ if(currentUser.role!=="admin") return alert("Only admin"); boys.splice(i,1); localStorage.setItem("boys",JSON.stringify(boys)); renderBoys(); renderBoysList(); renderEntries(); }
+
+// Render Behaviors list for admin
+function renderBehaviorsList(){ let ul=document.getElementById("behaviorsList"); if(!ul) return; ul.innerHTML=""; behaviors.forEach((b,i)=>ul.innerHTML+=`<li>${b.desc} (${b.type}, ${b.points} pts) <button class="btn btn-del" onclick="deleteBehavior(${i})">Delete</button></li>`); }
+
+// Delete behavior
+function deleteBehavior(i){ if(currentUser.role!=="admin") return alert("Only admin"); behaviors.splice(i,1); localStorage.setItem("behaviors",JSON.stringify(behaviors)); renderBehaviorsList(); updateBehaviorList(); }
+
+// Update Behavior dropdown based on type
+function updateBehaviorList(){ let type=document.getElementById("posNegSelect").value; let select=document.getElementById("behaviorSelect"); select.innerHTML="<option value=''>--Select--</option>"; behaviors.forEach((b,i)=>{ if(b.type===type) select.innerHTML+=`<option value="${i}">${b.desc}</option>`; }); document.getElementById("pointsInput").value=""; document.getElementById("consInput").value=""; }
+
+// Update points and consequence when behavior selected
+function updatePointsConsequences(){ let idx=document.getElementById("behaviorSelect").value; if(idx==="") return; let b=behaviors[idx]; document.getElementById("pointsInput").value=b.points; document.getElementById("consInput").value=b.cons; }
+
+// Add behavior entry
+function addEntry(){
+  if(!currentUser) return alert("Login first");
+  let boy=document.getElementById("boySelect").value;
+  let type=document.getElementById("posNegSelect").value;
+  let bIndex=document.getElementById("behaviorSelect").value;
+  let status=document.getElementById("statusInput").value;
+  let days=parseInt(document.getElementById("daysInput").value)||0;
+  if(type==="negative" && days<=0) return alert("Enter valid consequence days");
+  if(bIndex==="") return alert("Select behavior");
+  let b=behaviors[bIndex];
+  let merit=type==="positive"?b.points:0;
+  let demerit=type==="negative"?b.points:0;
+  let cons=type==="negative"?b.cons:"";
+  let daysStatus=type==="negative"?Array(days).fill("active"):[];
+  entries.push({boy,behavior:b.desc,type,merit,demerit,consequence:cons,status,staff:currentUser.username,days,daysStatus});
+  localStorage.setItem("entries",JSON.stringify(entries));
+  document.getElementById("daysInput").value="";
+  renderEntries();
+}
+
+// Render summary
+function renderSummary(pointsMap){
+  let tbody=document.querySelector("#summaryTable tbody");
+  tbody.innerHTML="";
+  for(let boy in pointsMap) tbody.innerHTML+=`<tr><td>${boy}</td><td>${pointsMap[boy]}</td></tr>`;
+}
+</script>
+
+</body>
+</html>

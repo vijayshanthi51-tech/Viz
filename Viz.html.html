@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Merit & Demerit Live Display</title>
+<style>
+body { margin:0; font-family: Arial, sans-serif; background:#f9f9f9; overflow:hidden; }
+.fullscreen { 
+  width:100vw; height:100vh; 
+  display:flex; justify-content:center; align-items:center; flex-direction:column; 
+  opacity:0; transition: opacity 1s ease-in-out; 
+  position:absolute; top:0; left:0; 
+}
+.visible { opacity:1; z-index:1; }
+.hidden { opacity:0; z-index:0; pointer-events:none; }
+img#emblem { width:100px; height:auto; margin-bottom:10px; }
+table { width:90%; border-collapse: collapse; margin-top:10px; }
+th, td { border:1px solid #ddd; padding:6px; text-align:center; font-size:1.4em; vertical-align:top; }
+th { background:#007bff; color:white; }
+tbody tr:nth-child(even) { background:#f2f2f2; }
+#timestamp { margin-top:10px; font-size:1em; color:#555; text-align:center; }
+
+/* Consequence circles */
+.consequence-cell {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content:center;
+  transition: all 0.3s ease;
+}
+.circle {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #4CAF50;
+  color: white;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: transform 0.3s ease, margin 0.3s ease, opacity 0.3s ease;
+}
+.circle.pop {
+  transform: scale(1.5);
+  opacity: 0;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+.circle.renumber {
+  animation: numberShift 0.3s ease;
+}
+@keyframes numberShift {
+  0%   { transform: scale(0.6); opacity: 0.3; }
+  50%  { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Fade-out completed row */
+tbody tr.fade-out-row { opacity:0; transition: opacity 1s ease-in-out; }
+
+/* Slideshow */
+#slideshowContainer {
+  background: black;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+#slideshowContainer img {
+  max-width: 95vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.8);
+  position: absolute;
+  opacity: 0;
+  transition: opacity 1s ease-in-out;
+}
+#slideshowContainer img.active {
+  opacity: 1;
+  position: relative;
+}
+
+/* Mute/Unmute button */
+#musicToggle {
+  position:fixed;
+  top:10px;
+  right:10px;
+  z-index:10;
+  padding:8px 12px;
+  font-size:16px;
+  border-radius:6px;
+  border:none;
+  background:#007bff;
+  color:white;
+  cursor:pointer;
+}
+
+/* Confetti animation */
+.confetti {
+  position: fixed;
+  width: 10px;
+  height: 10px;
+  background-color: red;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.8;
+  border-radius: 50%;
+  animation: fall 3s linear forwards;
+}
+@keyframes fall {
+  0% { transform: translateY(0) rotate(0deg); opacity:1; }
+  100% { transform: translateY(100vh) rotate(360deg); opacity:0; }
+}
+</style>
+</head>
+<body>
+
+<!-- Dashboard -->
+<div id="dashboard" class="fullscreen visible">
+  <img id="emblem" src="https://upload.wikimedia.org/wikipedia/commons/4/4e/Ramakrishna_Mission_emblem.svg" alt="Emblem">
+  <h1>Merit & Demerit Live Dashboard</h1>
+  <table id="dashboardTable">
+    <thead>
+      <tr>
+        <th>Sl.No</th>
+        <th>Boy</th>
+        <th>Remaining Points</th>
+        <th>Consequence Days Remaining</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <div id="timestamp"></div>
+</div>
+
+<!-- Slideshow -->
+<div id="slideshowContainer" class="fullscreen hidden"></div>
+
+<!-- Background Music -->
+<audio id="bgMusic" autoplay loop>
+  <source src="audio/child_friendly_music.mp3" type="audio/mpeg">
+  Your browser does not support the audio element.
+</audio>
+
+<!-- Mute/Unmute -->
+<button id="musicToggle">🔊</button>
+
+<script>
+// ------------------ Dashboard Logic ------------------
+let entries = JSON.parse(localStorage.getItem("entries")||"[]");
+let boys = JSON.parse(localStorage.getItem("boys")||"[]");
+
+function calculateRemainingPoints(){
+  let pointsMap = {};
+  boys.forEach(b => pointsMap[b.name]=350);
+  entries.forEach(e=>{
+    if(e.type==="positive") pointsMap[e.boy]+=e.merit;
+    else if(e.type==="negative") pointsMap[e.boy]-=e.demerit;
+  });
+  return pointsMap;
+}
+
+function completeDay(entryIndex, dayIndex){
+  let e = entries[entryIndex];
+  if(e.type==="negative" && e.daysStatus[dayIndex]==="active"){
+    e.daysStatus[dayIndex] = "completed";
+    localStorage.setItem("entries",JSON.stringify(entries));
+    renderDashboard();
+  }
+}
+
+// Confetti
+function spawnConfettiAboveRow(row){
+  const colors = ["#FF5C5C","#FFD93D","#6BCB77","#4D96FF","#FF6EC7"];
+  const rect = row.getBoundingClientRect();
+  for(let i=0; i<30; i++){
+    let confetti = document.createElement("div");
+    confetti.classList.add("confetti");
+    confetti.style.backgroundColor = colors[Math.floor(Math.random()*colors.length)];
+    confetti.style.left = (rect.left + Math.random()*rect.width) + "px";
+    confetti.style.top = (rect.top - 20 - Math.random()*30) + "px";
+    confetti.style.width = confetti.style.height = (5+Math.random()*10) + "px";
+    confetti.style.animationDuration = (2+Math.random()*2) + "s";
+    document.body.appendChild(confetti);
+    setTimeout(()=>{ confetti.remove(); }, 3000);
+  }
+}
+
+// ------------------ Render Dashboard ------------------
+function renderDashboard(){
+  let tbody = document.querySelector("#dashboardTable tbody");
+  tbody.innerHTML = "";
+  let pointsMap = calculateRemainingPoints();
+
+  boys.forEach((b,i)=>{
+    let remaining = pointsMap[b.name] || 350;
+
+    // Combine all negative entries for this boy into a single row
+    let consEntries = entries.filter(e => e.boy === b.name && e.type === "negative");
+
+    let circlesHTML = "";
+    let allCompleted = true;
+
+    consEntries.forEach(e => {
+      if(e.daysStatus && e.daysStatus.length > 0){
+        e.daysStatus.forEach((d, idx) => {
+          if(d === "active"){
+            circlesHTML += `<span class="circle" onclick="popComplete(this, ${entries.indexOf(e)}, ${idx})"></span>`;
+            allCompleted = false;
+          }
+        });
+      }
+    });
+
+    let row = document.createElement("tr");
+    if(allCompleted && circlesHTML!=="") row.classList.add("fade-out-row");
+
+    row.innerHTML = `
+      <td>${i+1}</td>
+      <td>${b.name}</td>
+      <td>${remaining}</td>
+      <td class="consequence-cell">${circlesHTML}</td>
+    `;
+    tbody.appendChild(row);
+  });
+
+  renumberCircles();
+}
+
+function renumberCircles(){
+  document.querySelectorAll(".consequence-cell").forEach(cell=>{
+    let circles = cell.querySelectorAll(".circle");
+    circles.forEach((c, idx)=> {
+      c.textContent = idx+1;
+      c.classList.remove("renumber"); 
+      void c.offsetWidth; 
+      c.classList.add("renumber");
+    });
+  });
+}
+
+function popComplete(element, entryIndex, dayIndex){
+  element.classList.add("pop");
+
+  setTimeout(()=>{
+    completeDay(entryIndex, dayIndex);
+    const e = entries[entryIndex];
+    const allDone = e.daysStatus.every(d => d==="completed");
+    if(allDone){
+      const row = element.closest("tr");
+      row.classList.add("fade-out-row");
+      spawnConfettiAboveRow(row); 
+      setTimeout(()=>{ row.remove(); }, 1000);
+    } else {
+      element.remove();
+      renumberCircles();
+    }
+  }, 300);
+}
+
+renderDashboard();
+setInterval(renderDashboard,5000);
+
+// ------------------ Timestamp ------------------
+function updateTimestamp(){
+  const now = new Date();
+  const options = { weekday:'short', year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'};
+  document.getElementById("timestamp").textContent = now.toLocaleString('en-US', options);
+}
+setInterval(updateTimestamp,1000);
+updateTimestamp();
+
+// ------------------ Music ------------------
+const bgMusic = document.getElementById("bgMusic");
+bgMusic.volume = 0.2; 
+const musicToggle = document.getElementById("musicToggle");
+musicToggle.addEventListener("click", () => {
+  if (bgMusic.muted) { bgMusic.muted=false; musicToggle.textContent="🔊"; }
+  else { bgMusic.muted=true; musicToggle.textContent="🔇"; }
+});
+
+// ------------------ Slideshow ------------------
+const posterFiles = ["posters/poster1.jpg","posters/poster2.jpg","posters/poster3.jpg"];
+const slideshowContainer = document.getElementById("slideshowContainer");
+posterFiles.forEach(file=>{
+  let img=document.createElement("img");
+  img.src=file;
+  slideshowContainer.appendChild(img);
+});
+let slides = slideshowContainer.querySelectorAll("img");
+let currentSlide = 0;
+function showSlide(index){
+  slides.forEach((img,i)=> img.classList.remove("active"));
+  slides[index].classList.add("active");
+}
+showSlide(currentSlide);
+setInterval(()=>{ currentSlide = (currentSlide+1)%slides.length; showSlide(currentSlide); },5000);
+
+// ------------------ Auto switch Dashboard & Slideshow ------------------
+let dashboardDiv = document.getElementById("dashboard");
+let slideshowDiv = document.getElementById("slideshowContainer");
+let showDashboard = true;
+setInterval(()=>{
+  if(showDashboard){
+    dashboardDiv.classList.add("visible"); dashboardDiv.classList.remove("hidden");
+    slideshowDiv.classList.add("hidden"); slideshowDiv.classList.remove("visible");
+  } else {
+    dashboardDiv.classList.add("hidden"); dashboardDiv.classList.remove("visible");
+    slideshowDiv.classList.add("visible"); slideshowDiv.classList.remove("hidden");
+  }
+  showDashboard = !showDashboard;
+},15000);
+</script>
+
+</body>
+</html>
